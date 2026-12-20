@@ -506,6 +506,13 @@ Every command accepts the [global options](#direct-command-line-mode) and `--hel
 | `could not reach the Docker daemon of environment N` | Dockhand itself is reachable, but that environment's Docker host (or Hawser agent) is down or unreachable from the Dockhand server |
 | Anything else | Re-run with `--verbose` to see each request and its timing on stderr |
 
+## MCP server for AI apps
+
+`src/DockhandCLI.Mcp` is an MCP server that lets Claude, ChatGPT, Cursor, Claude Code and other AI apps manage
+containers and stacks through Dockhand. It runs as a container next to Dockhand. Each person signs in with their own
+Dockhand account (password and MFA, or a Dockhand API token), and the app acts with exactly that account's access.
+Setup, tools and configuration: [docs/Mcp.md](docs/Mcp.md).
+
 ## Project layout
 
 ```text
@@ -513,13 +520,17 @@ DockhandCLI.slnx
 ├── src/
 │   ├── DockhandCLI/                  # executable "dockhand": commands, shell, presentation, hosting
 │   ├── DockhandCLI.Core/             # models, interfaces, services (parsing, resolution, updates)
-│   └── DockhandCLI.Infrastructure/   # Dockhand API client, configuration, secret storage, self-update and PATH setup
+│   ├── DockhandCLI.Infrastructure/   # Dockhand API client, configuration, secret storage, self-update and PATH setup
+│   └── DockhandCLI.Mcp/              # MCP server (ASP.NET Core, OAuth via Dockhand sign-in), container image
 ├── tests/
 │   ├── DockhandCLI.UnitTests/
-│   └── DockhandCLI.IntegrationTests/ # full CLI runs against a mocked HttpMessageHandler
-├── docs/                             # requirements, API analysis, OpenAPI snapshot
+│   ├── DockhandCLI.IntegrationTests/ # full CLI runs against a mocked HttpMessageHandler
+│   └── DockhandCLI.Mcp.Tests/        # the MCP server in memory: sign-in flows and tool calls
+├── docs/                             # requirements, API analysis, OpenAPI snapshot, MCP server
 ├── samples/                          # Update-DockhandContainer.ps1 for use from other solutions
-└── .github/workflows/                # CI and release
+├── .github/workflows/                # CI and release
+├── docker-compose.yml, .env.example  # MCP server stack and its settings (copy .env.example to .env)
+└── push-image.ps1, new-oauth-certificates.ps1  # MCP server image push and OAuth certificates
 ```
 
 ## License

@@ -126,6 +126,18 @@ internal sealed class DockhandApiClient : IDockhandApi
         _sessionCookie = null;
     }
 
+    public async Task<IReadOnlyList<ApiTokenInfo>> GetTokensAsync(CancellationToken cancellationToken = default) =>
+        await GetAsync<List<ApiTokenInfo>>("api/auth/tokens", cancellationToken).ConfigureAwait(false);
+
+    public Task RevokeTokenAsync(int tokenId, CancellationToken cancellationToken = default) =>
+        WithTimeoutAsync(RequestTimeout, "api/auth/tokens", async ct =>
+        {
+            using var response = await SendAsync(
+                HttpMethod.Delete, $"api/auth/tokens/{tokenId.ToString(CultureInfo.InvariantCulture)}", null, null, ct).ConfigureAwait(false);
+            await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+            return true;
+        }, cancellationToken);
+
     // ---- environments and containers -----------------------------------------------------
 
     public async Task<IReadOnlyList<DockerEnvironment>> GetEnvironmentsAsync(CancellationToken cancellationToken = default) =>

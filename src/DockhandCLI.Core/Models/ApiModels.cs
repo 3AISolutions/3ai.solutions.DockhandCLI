@@ -75,6 +75,22 @@ public sealed class CreatedToken : ApiObject
     public string? TokenPrefix { get; set; }
 }
 
+/// <summary>Item of <c>GET /api/auth/tokens</c>: never the secret itself.</summary>
+public sealed class ApiTokenInfo : ApiObject
+{
+    public int Id { get; set; }
+
+    public string Name { get; set; } = "";
+
+    public string? TokenPrefix { get; set; }
+
+    public string? LastUsed { get; set; }
+
+    public string? ExpiresAt { get; set; }
+
+    public string? CreatedAt { get; set; }
+}
+
 public sealed class DockerEnvironment : ApiObject
 {
     public int Id { get; set; }
