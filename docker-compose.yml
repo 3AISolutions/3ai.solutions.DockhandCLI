@@ -1,0 +1,79 @@
+# Dockhand MCP server: lets AI apps (Claude, ChatGPT, Cursor, Claude Code) manage Docker through Dockhand, each user
+# signed in with their own Dockhand account. Every setting is a variable listed in this file and set in a `.env` file
+# next to it (copy .env.example to .env and edit it; .env is git-ignored), or in the stack's environment variables
+# when a UI such as Dockhand or Portainer runs the compose file. Nothing secret belongs in this file.
+#
+#   docker compose up -d              # pull APP_IMAGE:APP_TAG and start the server
+#
+# The file has no build section, so it runs as is from a stack UI that only has this file. Build and push the image
+# first with push-image.ps1, or build it locally with
+# `docker build -f src/DockhandCLI.Mcp/Dockerfile -t <APP_IMAGE>:<APP_TAG> .` from the repository root.
+#
+# A reverse proxy (e.g. Caddy) terminates TLS for App__PublicBaseUrl and forwards to APP_PORT. AI apps then connect
+# to <App__PublicBaseUrl>/mcp. See docs/Mcp.md.
+
+name: dockhand-mcp
+
+services:
+  dockhand-mcp:
+    image: ${APP_IMAGE:-dockerregistry.beluggaservices.com/dockhand-mcp}:${APP_TAG:-latest}
+    container_name: dockhand-mcp
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    # Every app setting is listed here under its .NET configuration key (Dockhand__BaseUrl is Dockhand:BaseUrl) and
+    # takes its value from the variable of the same name: from .env next to this file, or from the stack's
+    # environment variables in a UI such as Dockhand. `${X:-default}` is used when X is not set; `${X:?...}` refuses
+    # to start without it. .env.example describes each one. A setting that is not listed here keeps its
+    # appsettings.json default: to change one, add it below the same way.
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+
+      # Public URL
+      App__PublicBaseUrl: "${App__PublicBaseUrl:?Set App__PublicBaseUrl to the public https origin}"
+
+      # The Dockhand server
+      Dockhand__BaseUrl: "${Dockhand__BaseUrl:?Set Dockhand__BaseUrl to the Dockhand server URL}"
+      Dockhand__DisplayName: "${Dockhand__DisplayName:-}"
+      Dockhand__TokenLifetimeDays: "${Dockhand__TokenLifetimeDays:-90}"
+      Dockhand__RequestTimeoutSeconds: "${Dockhand__RequestTimeoutSeconds:-100}"
+      Dockhand__DefaultEnvironment: "${Dockhand__DefaultEnvironment:-}"
+
+      # Sign-in
+      SignIn__AttemptsPerIpPer10Minutes: "${SignIn__AttemptsPerIpPer10Minutes:-10}"
+      SignIn__TokenFailuresPer5Minutes: "${SignIn__TokenFailuresPer5Minutes:-5}"
+      SignIn__AllowTokenSignIn: "${SignIn__AllowTokenSignIn:-true}"
+
+      # MCP endpoint
+      Mcp__RateLimitPerMinute: "${Mcp__RateLimitPerMinute:-120}"
+      Mcp__MaxRequestBodyBytes: "${Mcp__MaxRequestBodyBytes:-1048576}"
+
+      # OAuth: the certificates that sign and encrypt the tokens AI apps get. Create them with
+      # new-oauth-certificates.ps1, which writes these four values into .env.
+      OAuth__Credentials__Mode: "${OAuth__Credentials__Mode:-Certificate}"
+      OAuth__Credentials__Signing__Base64: "${OAuth__Credentials__Signing__Base64:?Run new-oauth-certificates.ps1}"
+      OAuth__Credentials__Signing__Password: "${OAuth__Credentials__Signing__Password:?Run new-oauth-certificates.ps1}"
+      OAuth__Credentials__Encryption__Base64: "${OAuth__Credentials__Encryption__Base64:?Run new-oauth-certificates.ps1}"
+      OAuth__Credentials__Encryption__Password: "${OAuth__Credentials__Encryption__Password:?Run new-oauth-certificates.ps1}"
+      OAuth__AccessTokenLifetimeMinutes: "${OAuth__AccessTokenLifetimeMinutes:-30}"
+      OAuth__RefreshTokenLifetimeDays: "${OAuth__RefreshTokenLifetimeDays:-30}"
+      OAuth__Cimd__Enabled: "${OAuth__Cimd__Enabled:-true}"
+
+      # Optional: encrypt the Data Protection key ring (which protects the stored Dockhand tokens) with a certificate.
+      DataProtection__Certificate__Base64: "${DataProtection__Certificate__Base64:-}"
+      DataProtection__Certificate__Password: "${DataProtection__Certificate__Password:-}"
+    volumes:
+      # The SQLite database and the Data Protection key ring (the image keeps both under /data). Lose the volume and
+      # every connection has to sign in again.
+      - dockhand-mcp-data:/data
+    logging:
+      driver: local
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+volumes:
+  # Named volume owned by this stack: Docker keeps it until it is explicitly removed
+  # (`docker volume rm dockhand-mcp-data`, or `docker compose down -v`).
+  dockhand-mcp-data:
+    name: dockhand-mcp-data

@@ -7,28 +7,28 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-### Builds the Dockhand MCP server image and pushes it to the private registry, tagged with the git commit and "latest".
+### Builds the Dockhand MCP server image (src/DockhandCLI.Mcp) and pushes it to the private registry, tagged with the
+### git commit and "latest".
 ### Credentials: pass -Username / -Password, or set REGISTRY_USERNAME / REGISTRY_PASSWORD, or you will be prompted.
-# .\deploy\mcp\push-image.ps1
-# .\deploy\mcp\push-image.ps1 -Tag 1.4.0
-# .\deploy\mcp\push-image.ps1 -SkipBuild
+# .\push-image.ps1
+# .\push-image.ps1 -Tag 1.4.0
+# .\push-image.ps1 -SkipBuild
 
 $registry = "dockerregistry.beluggaservices.com"
 
 ### Docker image names must be lower case. The repository matches the image: entry in docker-compose.yml.
 $localImage = "dockhand-mcp:local"
-$repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
-$dockerfile = Join-Path $repositoryRoot "src/DockhandCLI.Mcp/Dockerfile"
+$dockerfile = Join-Path $PSScriptRoot "src/DockhandCLI.Mcp/Dockerfile"
 $repository = "$registry/dockhand-mcp"
 
 if (-not $Tag) {
-    $Tag = (git rev-parse --short HEAD).Trim()
+    $Tag = (git -C $PSScriptRoot rev-parse --short HEAD).Trim()
 
     if ($LASTEXITCODE -ne 0 -or -not $Tag) {
         throw "Could not determine the git commit for the image tag. Pass -Tag explicitly."
     }
 
-    if (git status --porcelain) {
+    if (git -C $PSScriptRoot status --porcelain) {
         Write-Host "Warning: the working tree has uncommitted changes, so tag $Tag doesn't match what is built." -ForegroundColor Yellow
     }
 }
@@ -44,11 +44,11 @@ if (-not $Password) { $Password = Read-Host "Registry password" -AsSecureString 
 if (-not $SkipBuild) {
     Write-Host "Building $localImage locally..." -ForegroundColor Yellow
 
-    # The build context is the repository root: the image needs Core and Infrastructure too.
+    ### The build context is the repository root: the image needs DockhandCLI.Core and .Infrastructure too.
     docker build `
         -t $localImage `
         -f $dockerfile `
-        $repositoryRoot
+        $PSScriptRoot
 
     if ($LASTEXITCODE -ne 0) {
         throw "Local Docker build failed."

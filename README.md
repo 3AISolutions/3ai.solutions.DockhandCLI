@@ -526,10 +526,11 @@ DockhandCLI.slnx
 │   ├── DockhandCLI.UnitTests/
 │   ├── DockhandCLI.IntegrationTests/ # full CLI runs against a mocked HttpMessageHandler
 │   └── DockhandCLI.Mcp.Tests/        # the MCP server in memory: sign-in flows and tool calls
-├── deploy/mcp/                       # compose file, image push and OAuth certificate scripts for the MCP server
 ├── docs/                             # requirements, API analysis, OpenAPI snapshot, MCP server
 ├── samples/                          # Update-DockhandContainer.ps1 for use from other solutions
-└── .github/workflows/                # CI and release
+├── .github/workflows/                # CI and release
+├── docker-compose.yml, .env.example  # MCP server stack and its settings (copy .env.example to .env)
+└── push-image.ps1, new-oauth-certificates.ps1  # MCP server image push and OAuth certificates
 ```
 
 ## License

@@ -9,5 +9,5 @@
 .vs/
 .vscode/
 .env
-deploy/mcp/.env
+.env.*
 publish/

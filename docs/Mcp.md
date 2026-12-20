@@ -80,38 +80,38 @@ tell the agent to confirm first.
 
 ## Deploying
 
-The image is built from the repository root (it needs Core and Infrastructure too):
+The deployment files sit at the repository root, as in Belugga.Wiki:
+
+| File | Purpose |
+|---|---|
+| `push-image.ps1` | Builds `src/DockhandCLI.Mcp/Dockerfile` and pushes `dockerregistry.beluggaservices.com/dockhand-mcp`, tagged with the commit and `latest` |
+| `docker-compose.yml` | The stack. It lists every setting under its .NET key name (`Dockhand__BaseUrl`), each read from the variable of the same name |
+| `.env.example` | Every variable, with a description. Copy it to `.env`, which git ignores |
+| `new-oauth-certificates.ps1` | Creates the OAuth signing and encryption certificates and writes them into `.env` |
 
 ```powershell
-.\deploy\mcp\push-image.ps1
+.\push-image.ps1
 ```
-
-This builds `src/DockhandCLI.Mcp/Dockerfile`, then pushes `dockerregistry.beluggaservices.com/dockhand-mcp` tagged
-with the commit and `latest`.
 
 ### First deployment
 
 1. Create the OAuth signing and encryption certificates:
 
    ```powershell
-   .\deploy\mcp\new-oauth-certificates.ps1
+   .\new-oauth-certificates.ps1
    ```
 
-   This writes `deploy/mcp/.env` (git-ignored) with four `OAUTH_*` lines. Keep a copy in the password manager.
-   Replacing the certificates later makes every connected app sign in again.
-2. Create a Dockhand stack from `deploy/mcp/docker-compose.yml`. In the stack's environment, set:
-
-   | Variable | Value |
-   |---|---|
-   | `MCP_PUBLIC_BASE_URL` | The public https origin, e.g. `https://dockhand-mcp.example.com` |
-   | `DOCKHAND_URL` | Dockhand's URL as the container can reach it |
-   | `DOCKHAND_NAME` | Optional display name on the sign-in page |
-   | `OAUTH_SIGNING_PFX_BASE64`, `OAUTH_SIGNING_PFX_PASSWORD`, `OAUTH_ENCRYPTION_PFX_BASE64`, `OAUTH_ENCRYPTION_PFX_PASSWORD` | From step 1 |
-   | `MCP_PORT` | Optional host port, 8080 by default |
-
-3. Point the reverse proxy (TLS) for `MCP_PUBLIC_BASE_URL` at that port. The container honours `X-Forwarded-Proto`
-   and `X-Forwarded-For` from any proxy, so publish the port only to the proxy.
-4. Add `https://<host>/mcp` as a custom connector in the AI app.
+   This creates `.env` from `.env.example` if it doesn't exist yet. It then sets the four
+   `OAuth__Credentials__Signing__*` / `OAuth__Credentials__Encryption__*` lines and loads both certificates back to
+   check them. Keep a copy of `.env` in the password manager. Replacing the certificates later makes every
+   connected app sign in again, so the script refuses to replace them without `-Force`.
+2. In `.env`, set `App__PublicBaseUrl` (the public https origin) and `Dockhand__BaseUrl` (Dockhand's URL as the
+   container can reach it). Change any other value you need; `.env.example` describes each one.
+3. Create a Dockhand stack from `docker-compose.yml`, and enter the values from `.env` as the stack's environment
+   variables. Or run `docker compose up -d` next to the `.env` file.
+4. Point the reverse proxy (TLS) for `App__PublicBaseUrl` at `APP_PORT` (8080 by default). The container honours
+   `X-Forwarded-Proto` and `X-Forwarded-For` from any proxy, so publish the port only to the proxy.
+5. Add `<App__PublicBaseUrl>/mcp` as a custom connector in the AI app.
 
 The `dockhand-mcp-data` volume holds the SQLite database and the Data Protection key ring. If you lose it, every
 connection has to sign in again. Its Dockhand tokens are then orphaned until they expire, or until each user's next
