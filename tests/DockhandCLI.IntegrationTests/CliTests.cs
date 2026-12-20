@@ -361,6 +361,43 @@ public sealed class CliTests : IDisposable
         Assert.Equal(ExitCodes.Usage, (await _host.RunAsync("-srv01", "containers", "search", "x", "--all-endpoints")).ExitCode);
     }
 
+    [Fact]
+    public async Task Search_reports_unreachable_environment_instead_of_no_containers()
+    {
+        await _host.WithEndpointsAsync();
+        _host.Server.On(HttpMethod.Get, "/api/containers?env=2&all=true", _ =>
+        {
+            var response = FakeDockhandServer.Json(Array.Empty<object>());
+            response.Headers.Add("X-Dockhand-Env-Error", "unreachable");
+            return response;
+        });
+
+        var result = await _host.RunAsync("containers", "search", "nginx", "-o", "json");
+
+        Assert.Equal(ExitCodes.PartialFailure, result.ExitCode);
+        using var json = JsonDocument.Parse(result.Stdout);
+        var error = Assert.Single(json.RootElement.GetProperty("errors").EnumerateArray());
+        Assert.Equal(2, error.GetProperty("environmentId").GetInt32());
+        Assert.Contains("could not reach the Docker daemon", error.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Containers_list_fails_when_environment_is_unreachable()
+    {
+        await _host.WithEndpointsAsync();
+        _host.Server.On(HttpMethod.Get, "/api/containers", _ =>
+        {
+            var response = FakeDockhandServer.Json(Array.Empty<object>());
+            response.Headers.Add("X-Dockhand-Env-Error", "unreachable");
+            return response;
+        });
+
+        var result = await _host.RunAsync("containers", "list", "--env", "1");
+
+        Assert.Equal(ExitCodes.Network, result.ExitCode);
+        Assert.Contains("could not reach the Docker daemon", result.Stderr);
+    }
+
     private void CheckReturns(bool hasUpdate) =>
         _host.Server.OnJson(HttpMethod.Post, "/api/containers/check-updates?env=1", new
         {
@@ -571,6 +608,26 @@ public sealed class CliTests : IDisposable
         Assert.Equal(0, result.ExitCode);
         using var json = JsonDocument.Parse(result.Stdout);
         Assert.True(json.RootElement.GetProperty("success").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Stack_deploy_pull_options_are_validated_and_sent()
+    {
+        await _host.WithEndpointsAsync();
+        _host.Server.OnJson(HttpMethod.Post, "/api/stacks/web/deploy?env=1", new { jobId = "j10" });
+        _host.Server.OnJson(HttpMethod.Get, "/api/jobs/j10", new { id = "j10", status = "done", lines = Array.Empty<object>(), result = new { success = true } });
+
+        Assert.Equal(ExitCodes.Usage, (await _host.RunAsync("stacks", "deploy", "web", "--respect-pull-policy", "--yes")).ExitCode);
+        Assert.Equal(ExitCodes.Usage, (await _host.RunAsync("stacks", "deploy", "web", "--pull-base", "--yes")).ExitCode);
+        Assert.Equal(ExitCodes.Usage, (await _host.RunAsync("stacks", "start", "web", "--build", "--pull-base")).ExitCode);
+        Assert.Empty(_host.Server.Matching(HttpMethod.Post, "/api/stacks"));
+
+        var result = await _host.RunAsync("stacks", "deploy", "web", "--pull", "--respect-pull-policy", "--build", "--pull-base", "--yes", "-o", "json");
+
+        Assert.Equal(0, result.ExitCode);
+        using var body = JsonDocument.Parse(_host.Server.Matching(HttpMethod.Post, "/api/stacks/web/deploy").Single().Body!);
+        Assert.True(body.RootElement.GetProperty("respectPullPolicy").GetBoolean());
+        Assert.True(body.RootElement.GetProperty("pullBase").GetBoolean());
     }
 
     [Fact]

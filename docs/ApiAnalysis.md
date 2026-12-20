@@ -1,15 +1,16 @@
 # Dockhand API analysis and implementation decisions
 
 Phase 1 output for [ProjectDescription.md](ProjectDescription.md). Source: the live spec at
-`https://dockermanager.beluggaservices.com/api/docs`, inspected 2026-10-24.
+`https://dockermanager.beluggaservices.com/api/docs`, inspected 2026-10-24 (version 1.0.53) and re-checked
+2026-12-20 (version 1.0.61; see [section 8](#8-api-changes-1053--1061)).
 
 ## 1. Specification
 
 | Item | Finding |
 |---|---|
 | Spec URL | `GET /api/docs` returns the OpenAPI JSON directly (no HTML UI in between). `GET /openapi.json` also works, unauthenticated. |
-| Format / version | OpenAPI 3.0.3, `info.title = "Dockhand API"`, `info.version = 1.0.53` |
-| Size | 282 paths, 407 operations, 50 tags |
+| Format / version | OpenAPI 3.0.3, `info.title = "Dockhand API"`, `info.version = 1.0.61` (originally analysed at 1.0.53) |
+| Size | 292 paths, 423 operations, 53 tags (1.0.53: 282 paths, 407 operations, 50 tags) |
 | Snapshot | [api/openapi.json](api/openapi.json) (pretty-printed copy used for implementation) |
 | Generation | Auto-generated from SvelteKit route handlers. Request/response schemas are partly inferred, so several responses are documented only as prose or as `{}` objects. |
 
@@ -114,7 +115,7 @@ the server to cancel the job (`DELETE /api/jobs/{id}`).
 
 | Command | API |
 |---|---|
-| `containers list [--all]` | `GET /api/containers?env=&all=` → `[{id, name, image, state, status}]` |
+| `containers list [--all]` | `GET /api/containers?env=&all=` → `[{id, name, image, state, status}]` (see "Unreachable environments" below) |
 | `containers inspect <c>` | `GET /api/containers/{id}?env=` (raw Docker inspect) |
 | `containers logs <c> [--tail N]` | `GET /api/containers/{id}/logs?env=&tail=&since=&until=` |
 | `containers start/stop/restart/pause/unpause <c>` | `POST /api/containers/{id}/{action}?env=` (stop/pause/restart confirmed) |
@@ -122,12 +123,23 @@ the server to cancel the job (`DELETE /api/jobs/{id}`).
 | `stacks list` / `stacks show <name>` | `GET /api/stacks?env=`, `GET /api/stacks/{name}/compose?env=` |
 | `stacks start/stop <name>` | `POST /api/stacks/{name}/start|stop?env=` (job; result `{success, output|error}`) |
 | `stacks restart <name> [--mode]` | `POST /api/stacks/{name}/restart?env=&mode=` (job) |
-| `stacks deploy <name> [--pull --build --force-recreate]` | `POST /api/stacks/{name}/deploy?env=` (job) |
+| `stacks deploy <name> [--pull [--respect-pull-policy] --build [--pull-base] --force-recreate]` | `POST /api/stacks/{name}/deploy?env=` `{pull, respectPullPolicy, build, pullBase, forceRecreate}` (job) |
 | `stacks down <name> [--remove-volumes]` | `POST /api/stacks/{name}/down?env=` (job; confirmed, with an explicit data-loss warning for `--remove-volumes`) |
 | `jobs show <id>` / `jobs cancel <id>` | `GET` / `DELETE /api/jobs/{id}` |
 | `health` | `GET /api/health` (public), `GET /api/health/database` |
 | `system [--env]` | `GET /api/system?env=` |
 | `endpoint test <alias>` | `GET /api/health` + `GET /api/auth/session` |
+
+**Unreachable environments.** `GET /api/containers`, `/api/images` and `/api/stacks` answer an unreachable
+Docker daemon with an empty list plus the header `X-Dockhand-Env-Error: unreachable` (since 1.0.61 at the latest).
+The CLI treats that header as an error (exit code 7, network) instead of showing "no containers": single-environment
+commands fail, and `containers search` across environments lists the environment under its errors (exit code 6).
+
+**Deploy pull options** (from Dockhand's `compose-args.ts`): `respectPullPolicy` only matters with `pull`, and makes
+the deploy run a separate `docker compose pull` that follows each service's `pull_policy` instead of `up --pull always`.
+`pullBase` only matters with `build`, and runs `docker compose build --pull` first so newer base (`FROM`) images are
+pulled. The CLI rejects `--respect-pull-policy` without `--pull` and `--pull-base` without `--build`. Older servers
+ignore the two fields.
 
 ## 6. Known API limitations
 
@@ -154,3 +166,34 @@ the server to cancel the job (`DELETE /api/jobs/{id}`).
 | Repo | Public `3AISolutions/3ai.solutions.DockhandCLI`, MIT license |
 | CI | GitHub Actions build/test on ubuntu/windows/macos; tag-triggered release of self-contained binaries (win-x64, linux-x64, linux-arm64, osx-arm64) |
 | Live testing | None — mocked `HttpMessageHandler` tests only |
+
+## 8. API changes 1.0.53 → 1.0.61
+
+Compared 2026-12-20 against the snapshot taken 2026-10-24. No operation was removed and no request or response
+schema the CLI reads changed.
+
+Picked up by the CLI:
+
+| Change | CLI |
+|---|---|
+| `X-Dockhand-Env-Error: unreachable` on empty container, image and stack lists | Reported as an unreachable environment (section 5) |
+| `pullBase`, `respectPullPolicy` in the stack deploy body | `stacks deploy --pull-base`, `--respect-pull-policy` |
+| `409` from `POST /api/containers/{id}/stop` and `/pause` when the target is Dockhand's own container | No change: shown as the API's error message (exit code 5) |
+
+New operations, not used by the CLI:
+
+| Operation | Purpose |
+|---|---|
+| `GET /api/container-events` | SSE stream of container changes (start, stop, health, …) across all visible environments |
+| `GET`/`PUT /api/scheduled-actions/{containerName}` | Daily (`HH:MM`) or cron start/stop schedule of a container (`dockhand.start.at` / `dockhand.stop.at` labels) |
+| `POST /api/prune/build-cache` | Prune the Docker build cache (SSE job) |
+| `GET`/`POST`/`PUT /api/environments/{id}/build-cache-prune` | Build-cache prune schedule of an environment; `PUT` runs it now |
+| `POST /api/stacks/{name}/attach`, `POST /api/git/stacks/{id}/detach` | Move a stack under Git management, or back to a local stack |
+| `GET`/`POST /api/exposure-status` | Warning when the instance listens beyond localhost with auth off and a writable Docker socket |
+| `GET`/`PUT /api/preferences/language` | Interface language |
+| `GET`/`POST /api/settings/pinned-digest-report` | Whether a moved digest on a pinned image is reported |
+| `POST /api/auth/oidc/backchannel-logout` | OIDC back-channel logout, called by the identity provider |
+
+The other changes are documentation only: 403 texts now mention environments out of scope for Enterprise
+non-admins, `GET /api/containers/{id}` masks env values of Dockhand's own container for non-admins, and response
+descriptions were added to many operations.

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/3AISolutions/3ai.solutions.DockhandCLI/actions/workflows/ci.yml/badge.svg)](https://github.com/3AISolutions/3ai.solutions.DockhandCLI/actions/workflows/ci.yml)
 
-`dockhand` is a cross-platform .NET 10 command-line client for [Dockhand](https://github.com/Finsys/dockhand)
+`dockhand` is a cross-platform .NET 11 command-line client for [Dockhand](https://github.com/Finsys/dockhand)
 Docker management servers. It manages any number of Dockhand installations by alias, checks containers
 for image updates and applies them, and works both as a one-shot command for scripts and CI and as an
 interactive shell.
@@ -34,7 +34,7 @@ Design notes and the mapping of every command to the Dockhand REST API are in
 
 - To **run** a released binary: nothing. Releases are self-contained (no .NET runtime needed) for
   Windows x64, Linux x64, Linux ARM64 and macOS ARM64.
-- To **build**: the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+- To **build**: the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0).
 - A Dockhand server (tested against API version 1.0.53) and, when authentication is enabled on it,
   a Dockhand user account or API token.
 - Optional for token storage: Windows Credential Manager (built in), macOS Keychain (built in), or on
@@ -448,7 +448,7 @@ dockhand -srv01 check updates -o json \
 | `images list` | Images with tags, size, creation date |
 | `stacks list` / `stacks show <s>` | Compose stacks; `show` prints the compose file |
 | `stacks start <s>` | Start a stack |
-| `stacks stop\|restart\|deploy\|down <s>` | Confirmed actions (`-y`; deploy: `--pull --build --force-recreate`; restart: `--mode restart\|ordered\|recreate`; down: `--remove-volumes`) |
+| `stacks stop\|restart\|deploy\|down <s>` | Confirmed actions (`-y`; deploy: `--pull [--respect-pull-policy] --build [--pull-base] --force-recreate`; restart: `--mode restart\|ordered\|recreate`; down: `--remove-volumes`) |
 | `jobs show <id>` / `jobs cancel <id>` | Inspect or cancel a background job |
 | `health` | Service and database health (no token needed) |
 | `system` | Host, runtime, database and Docker information (`--env` adds Docker details) |
@@ -468,7 +468,7 @@ Every command accepts the [global options](#direct-command-line-mode) and `--hel
 | 4 | Authentication or permission failure (HTTP 401/403) |
 | 5 | API error, or the operation was reported as failed |
 | 6 | Partial failure: some environments in `--all-envs` failed |
-| 7 | Network error or timeout |
+| 7 | Network error or timeout, or Dockhand cannot reach the environment's Docker host |
 | 8 | Aborted at the confirmation prompt |
 | 130 | Cancelled with Ctrl+C |
 
@@ -503,6 +503,7 @@ Every command accepts the [global options](#direct-command-line-mode) and `--hel
 | `returned an unexpected response (content type text/html)` | The URL points to a login page or proxy, not Dockhand's API |
 | `No OS keyring is available` (Linux) | Install `secret-tool`, or use `DOCKHAND_TOKEN_<ALIAS>`; otherwise the 0600 file is used |
 | `needs confirmation, but no interactive terminal` | Add `--yes` in scripts |
+| `could not reach the Docker daemon of environment N` | Dockhand itself is reachable, but that environment's Docker host (or Hawser agent) is down or unreachable from the Dockhand server |
 | Anything else | Re-run with `--verbose` to see each request and its timing on stderr |
 
 ## Project layout

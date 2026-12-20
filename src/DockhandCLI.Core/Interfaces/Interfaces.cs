@@ -63,7 +63,13 @@ public sealed record StackActionOptions
 {
     public bool Pull { get; init; }
 
+    /// <summary>With <see cref="Pull"/>: follow each service's <c>pull_policy</c> instead of always pulling.</summary>
+    public bool RespectPullPolicy { get; init; }
+
     public bool Build { get; init; }
+
+    /// <summary>With <see cref="Build"/>: pull newer base (FROM) images while building.</summary>
+    public bool PullBase { get; init; }
 
     public bool ForceRecreate { get; init; }
 

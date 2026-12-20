@@ -126,9 +126,17 @@ internal sealed class StackActionSettings : StackSettings
     [Description("deploy: pull images first")]
     public bool Pull { get; init; }
 
+    [CommandOption("--respect-pull-policy")]
+    [Description("deploy, with --pull: follow each service's pull_policy instead of always pulling")]
+    public bool RespectPullPolicy { get; init; }
+
     [CommandOption("--build")]
     [Description("deploy: build images first")]
     public bool Build { get; init; }
+
+    [CommandOption("--pull-base")]
+    [Description("deploy, with --build: pull newer base (FROM) images while building")]
+    public bool PullBase { get; init; }
 
     [CommandOption("--force-recreate")]
     [Description("deploy: recreate containers even if unchanged")]
@@ -163,7 +171,9 @@ internal abstract class StackActionCommand(CommandServices services, StackAction
         var options = new StackActionOptions
         {
             Pull = settings.Pull,
+            RespectPullPolicy = settings.RespectPullPolicy,
             Build = settings.Build,
+            PullBase = settings.PullBase,
             ForceRecreate = settings.ForceRecreate,
             RemoveVolumes = settings.RemoveVolumes,
             RestartMode = settings.Mode,
@@ -199,9 +209,19 @@ internal abstract class StackActionCommand(CommandServices services, StackAction
 
     private void Validate(StackActionSettings settings)
     {
-        if (action != StackAction.Deploy && (settings.Pull || settings.Build || settings.ForceRecreate))
+        if (action != StackAction.Deploy && (settings.Pull || settings.RespectPullPolicy || settings.Build || settings.PullBase || settings.ForceRecreate))
         {
-            throw DockhandException.Usage("--pull, --build and --force-recreate only apply to 'stacks deploy'.");
+            throw DockhandException.Usage("--pull, --respect-pull-policy, --build, --pull-base and --force-recreate only apply to 'stacks deploy'.");
+        }
+
+        if (settings.RespectPullPolicy && !settings.Pull)
+        {
+            throw DockhandException.Usage("--respect-pull-policy changes how --pull pulls; use it together with --pull.");
+        }
+
+        if (settings.PullBase && !settings.Build)
+        {
+            throw DockhandException.Usage("--pull-base pulls base images during the build; use it together with --build.");
         }
 
         if (action != StackAction.Down && settings.RemoveVolumes)

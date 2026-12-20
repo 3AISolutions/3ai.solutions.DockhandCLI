@@ -261,6 +261,52 @@ public class ApiClientTests
     }
 
     [Fact]
+    public async Task Deploy_sends_pull_policy_and_base_image_options()
+    {
+        _server.OnJson(HttpMethod.Post, "/api/stacks/web/deploy?env=1", new { jobId = "job-4" });
+        _server.OnJson(HttpMethod.Get, "/api/jobs/job-4", new { id = "job-4", status = "done", lines = Array.Empty<object>(), result = new { success = true } });
+
+        await Client().RunStackActionAsync(1, "web", Core.Interfaces.StackAction.Deploy,
+            new() { Pull = true, RespectPullPolicy = true, Build = true, PullBase = true }, null);
+
+        Assert.Equal("{\"pull\":true,\"respectPullPolicy\":true,\"build\":true,\"pullBase\":true,\"forceRecreate\":false}", _server.Requests[0].Body);
+    }
+
+    [Theory]
+    [InlineData("/api/containers?env=3&all=true", "containers")]
+    [InlineData("/api/images?env=3", "images")]
+    [InlineData("/api/stacks?env=3", "stacks")]
+    public async Task Unreachable_environment_header_is_reported_as_network_error(string route, string what)
+    {
+        _server.On(HttpMethod.Get, route, _ =>
+        {
+            var response = FakeDockhandServer.Json(Array.Empty<object>());
+            response.Headers.Add("X-Dockhand-Env-Error", "unreachable");
+            return response;
+        });
+        var client = Client();
+
+        var ex = await Assert.ThrowsAsync<DockhandException>(() => what switch
+        {
+            "containers" => client.GetContainersAsync(3, includeStopped: true),
+            "images" => client.GetImagesAsync(3),
+            _ => (Task)client.GetStacksAsync(3),
+        });
+
+        Assert.Equal(ExitCodes.Network, ex.ExitCode);
+        Assert.Contains("could not reach the Docker daemon of environment 3", ex.Message);
+        Assert.Contains($"its {what} are unknown", ex.Message);
+    }
+
+    [Fact]
+    public async Task Empty_list_without_header_is_not_an_error()
+    {
+        _server.OnJson(HttpMethod.Get, "/api/stacks?env=3", Array.Empty<object>());
+
+        Assert.Empty(await Client().GetStacksAsync(3));
+    }
+
+    [Fact]
     public async Task Database_health_503_returns_unhealthy_body()
     {
         _server.OnJson(HttpMethod.Get, "/api/health/database", new { healthy = false, database = "sqlite", migrationsTable = true, appliedMigrations = 3, pendingMigrations = 1, tables = 10, timestamp = "x" }, HttpStatusCode.ServiceUnavailable);

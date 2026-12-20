@@ -21,6 +21,9 @@ internal sealed class DockhandApiClient : IDockhandApi
     private const string SessionCookieName = "dockhand_session";
     private const string JobAccept = "text/event-stream, application/json";
 
+    /// <summary>Set by Dockhand on an empty container, image or stack list when it could not reach the environment's Docker daemon.</summary>
+    internal const string EnvErrorHeader = "X-Dockhand-Env-Error";
+
     private readonly HttpClient _http;
     private readonly string? _token;
     private readonly ApiClientOptions _options;
@@ -132,8 +135,8 @@ internal sealed class DockhandApiClient : IDockhandApi
         GetAsync<DockerEnvironment>($"api/environments/{id.ToString(CultureInfo.InvariantCulture)}", cancellationToken);
 
     public async Task<IReadOnlyList<ContainerSummary>> GetContainersAsync(int environmentId, bool includeStopped, CancellationToken cancellationToken = default) =>
-        await GetAsync<List<ContainerSummary>>(
-            Url("api/containers", ("env", Env(environmentId)), ("all", includeStopped ? "true" : "false")), cancellationToken).ConfigureAwait(false);
+        await GetEnvironmentListAsync<ContainerSummary>(
+            Url("api/containers", ("env", Env(environmentId)), ("all", includeStopped ? "true" : "false")), environmentId, "containers", cancellationToken).ConfigureAwait(false);
 
     public Task<JsonElement> InspectContainerAsync(int environmentId, string containerId, CancellationToken cancellationToken = default) =>
         GetAsync<JsonElement>(Url($"api/containers/{Segment(containerId)}", ("env", Env(environmentId))), cancellationToken);
@@ -186,10 +189,10 @@ internal sealed class DockhandApiClient : IDockhandApi
     // ---- images, stacks, jobs, system ----------------------------------------------------
 
     public async Task<IReadOnlyList<ImageSummary>> GetImagesAsync(int environmentId, CancellationToken cancellationToken = default) =>
-        await GetAsync<List<ImageSummary>>(Url("api/images", ("env", Env(environmentId))), cancellationToken).ConfigureAwait(false);
+        await GetEnvironmentListAsync<ImageSummary>(Url("api/images", ("env", Env(environmentId))), environmentId, "images", cancellationToken).ConfigureAwait(false);
 
     public async Task<IReadOnlyList<StackSummary>> GetStacksAsync(int environmentId, CancellationToken cancellationToken = default) =>
-        await GetAsync<List<StackSummary>>(Url("api/stacks", ("env", Env(environmentId))), cancellationToken).ConfigureAwait(false);
+        await GetEnvironmentListAsync<StackSummary>(Url("api/stacks", ("env", Env(environmentId))), environmentId, "stacks", cancellationToken).ConfigureAwait(false);
 
     public Task<StackCompose> GetStackComposeAsync(int environmentId, string name, CancellationToken cancellationToken = default) =>
         GetAsync<StackCompose>(Url($"api/stacks/{Segment(name)}/compose", ("env", Env(environmentId))), cancellationToken);
@@ -207,7 +210,14 @@ internal sealed class DockhandApiClient : IDockhandApi
                 break;
             case StackAction.Deploy:
                 url = Url(path, ("env", Env(environmentId)));
-                body = new { pull = options.Pull, build = options.Build, forceRecreate = options.ForceRecreate };
+                body = new
+                {
+                    pull = options.Pull,
+                    respectPullPolicy = options.RespectPullPolicy,
+                    build = options.Build,
+                    pullBase = options.PullBase,
+                    forceRecreate = options.ForceRecreate,
+                };
                 break;
             case StackAction.Down:
                 url = Url(path, ("env", Env(environmentId)));
@@ -367,6 +377,28 @@ internal sealed class DockhandApiClient : IDockhandApi
             using var response = await SendAsync(HttpMethod.Get, url, null, null, ct).ConfigureAwait(false);
             await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
             return await ReadAsync<T>(response, ct).ConfigureAwait(false);
+        }, cancellationToken);
+
+    /// <summary>
+    /// Reads a per-environment list. Dockhand answers an unreachable Docker daemon with an empty list and
+    /// <see cref="EnvErrorHeader"/>; that is reported as an error so it is not mistaken for "nothing there".
+    /// </summary>
+    private Task<List<T>> GetEnvironmentListAsync<T>(string url, int environmentId, string what, CancellationToken cancellationToken) =>
+        WithTimeoutAsync(RequestTimeout, url, async ct =>
+        {
+            using var response = await SendAsync(HttpMethod.Get, url, null, null, ct).ConfigureAwait(false);
+            await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+            if (response.Headers.TryGetValues(EnvErrorHeader, out var values) && values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) is { } error)
+            {
+                var reason = string.Equals(error.Trim(), "unreachable", StringComparison.OrdinalIgnoreCase)
+                    ? "could not reach the Docker daemon of environment"
+                    : $"reported '{SecretRedactor.Redact(error.Trim())}' for environment";
+                throw new DockhandException(
+                    ExitCodes.Network,
+                    $"'{Endpoint.Alias}' {reason} {Env(environmentId)}, so its {what} are unknown. Check that its Docker host is running and reachable from the Dockhand server.");
+            }
+
+            return await ReadAsync<List<T>>(response, ct).ConfigureAwait(false);
         }, cancellationToken);
 
     private Task<T> PostAsync<T>(string url, object? body, TimeSpan timeout, CancellationToken cancellationToken) =>
