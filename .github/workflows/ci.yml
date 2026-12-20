@@ -62,3 +62,49 @@ jobs:
           ./publish/dockhand --version
           ./publish/dockhand endpoint add ci https://docker01.example.com
           ./publish/dockhand endpoint list --output json
+
+  mcp-image:
+    name: MCP server image
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the image
+        run: docker build --file src/DockhandCLI.Mcp/Dockerfile --tag dockhand-mcp:ci .
+
+      - name: Create throwaway OAuth certificates
+        run: |
+          for c in signing:digitalSignature encryption:keyEncipherment; do
+            name=${c%%:*}; usage=${c##*:}
+            openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=ci $name" \
+              -addext "keyUsage=critical,$usage" -keyout "$RUNNER_TEMP/$name.key" -out "$RUNNER_TEMP/$name.crt"
+            openssl pkcs12 -export -inkey "$RUNNER_TEMP/$name.key" -in "$RUNNER_TEMP/$name.crt" \
+              -out "$RUNNER_TEMP/$name.pfx" -passout pass:ci
+          done
+
+      - name: Start it and check it answers
+        run: |
+          docker run --detach --name dockhand-mcp -p 8080:8080 \
+            -e App__PublicBaseUrl=https://mcp.example.com \
+            -e Dockhand__BaseUrl=https://dockhand.example.com \
+            -e OAuth__Credentials__Mode=Certificate \
+            -e OAuth__Credentials__Signing__Base64="$(base64 -w0 "$RUNNER_TEMP/signing.pfx")" \
+            -e OAuth__Credentials__Signing__Password=ci \
+            -e OAuth__Credentials__Encryption__Base64="$(base64 -w0 "$RUNNER_TEMP/encryption.pfx")" \
+            -e OAuth__Credentials__Encryption__Password=ci \
+            dockhand-mcp:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/alive; then break; fi
+            sleep 1
+          done
+          curl -fsS http://localhost:8080/alive
+          # As the reverse proxy would send them: https, so OpenIddict accepts the requests.
+          curl -fsS -H "X-Forwarded-Proto: https" http://localhost:8080/.well-known/oauth-authorization-server
+          curl -fsS -H "X-Forwarded-Proto: https" http://localhost:8080/.well-known/oauth-protected-resource/mcp
+          status=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Forwarded-Proto: https" -H 'Content-Type: application/json' http://localhost:8080/mcp)
+          test "$status" = "401"
+
+      - name: Container log
+        if: always()
+        run: docker logs dockhand-mcp || true

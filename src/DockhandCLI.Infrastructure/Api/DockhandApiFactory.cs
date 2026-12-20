@@ -6,7 +6,7 @@ namespace DockhandCLI.Infrastructure.Api;
 
 internal sealed class DockhandApiFactory(
     IHttpClientFactory httpClientFactory,
-    ICredentialManager credentials,
+    ICredentialManager? credentials,
     ApiClientOptions options,
     ILoggerFactory loggerFactory) : IDockhandApiFactory
 {
@@ -14,6 +14,11 @@ internal sealed class DockhandApiFactory(
 
     public async Task<IDockhandApi> CreateAsync(EndpointConfig endpoint, CancellationToken cancellationToken = default)
     {
+        if (credentials is null)
+        {
+            throw new InvalidOperationException("No credential store is registered; create clients with an explicit token.");
+        }
+
         var token = await credentials.GetTokenAsync(endpoint, cancellationToken).ConfigureAwait(false);
         return Create(endpoint, token?.Token);
     }

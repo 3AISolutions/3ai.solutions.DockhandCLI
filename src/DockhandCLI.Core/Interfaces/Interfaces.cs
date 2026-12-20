@@ -34,7 +34,7 @@ public interface ICredentialManager
 /// <summary>Creates API clients bound to one endpoint.</summary>
 public interface IDockhandApiFactory
 {
-    /// <summary>Creates a client authenticated with the endpoint's stored token, if any.</summary>
+    /// <summary>Creates a client authenticated with the endpoint's stored token, if any. Needs a credential store.</summary>
     Task<IDockhandApi> CreateAsync(EndpointConfig endpoint, CancellationToken cancellationToken = default);
 
     /// <summary>Creates a client with an explicit token (or none).</summary>
@@ -99,6 +99,12 @@ public interface IDockhandApi
     Task<CreatedToken> CreateTokenAsync(string name, DateTimeOffset? expiresAt, string? password, CancellationToken cancellationToken = default);
 
     Task LogoutAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>The signed-in user's API tokens (metadata only).</summary>
+    Task<IReadOnlyList<ApiTokenInfo>> GetTokensAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes one of the user's API tokens. Dockhand allows this with a session only, never with a Bearer token.</summary>
+    Task RevokeTokenAsync(int tokenId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<DockerEnvironment>> GetEnvironmentsAsync(CancellationToken cancellationToken = default);
 

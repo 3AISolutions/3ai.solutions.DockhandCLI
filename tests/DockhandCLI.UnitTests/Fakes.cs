@@ -126,6 +126,10 @@ internal sealed class FakeApi : IDockhandApi
 
     public Task LogoutAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
+    public Task<IReadOnlyList<ApiTokenInfo>> GetTokensAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    public Task RevokeTokenAsync(int tokenId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
     public Task<JsonElement> InspectContainerAsync(int environmentId, string containerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
     public Task<ContainerLogs> GetContainerLogsAsync(int environmentId, string containerId, int? tail, string? since, string? until, CancellationToken cancellationToken = default) => throw new NotSupportedException();

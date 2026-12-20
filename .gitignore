@@ -480,3 +480,9 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Dockhand MCP server: local SQLite database and backups of deploy/mcp/.env
+src/DockhandCLI.Mcp/*.db
+src/DockhandCLI.Mcp/*.db-shm
+src/DockhandCLI.Mcp/*.db-wal
+.env.*.bak

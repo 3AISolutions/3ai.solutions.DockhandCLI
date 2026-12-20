@@ -1,0 +1,53 @@
+# Dockhand MCP server, deployed as a Dockhand stack (or `docker compose up -d` on the server).
+#
+# The image is built and pushed by push-image.ps1. ${VAR} values come from the stack's environment: in Dockhand,
+# the stack's environment variables (an .env file next to compose.yaml on the server). Nothing secret belongs in
+# this file. A reverse proxy (e.g. Caddy) terminates TLS for MCP_PUBLIC_BASE_URL and forwards to MCP_PORT.
+# See docs/Mcp.md.
+
+name: dockhand-mcp
+
+services:
+  dockhand-mcp:
+    image: dockerregistry.beluggaservices.com/dockhand-mcp:${MCP_TAG:-latest}
+    container_name: dockhand-mcp
+    restart: unless-stopped
+    ports:
+      - "${MCP_PORT:-8080}:8080"
+    logging:
+      driver: local
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+
+      # The public origin AI apps connect to: the connector URL is ${MCP_PUBLIC_BASE_URL}/mcp.
+      App__PublicBaseUrl: ${MCP_PUBLIC_BASE_URL:?Set MCP_PUBLIC_BASE_URL to the public https origin, e.g. https://dockhand-mcp.example.com}
+
+      # The Dockhand server this MCP server acts on. Reachable from the container; it needn't be public.
+      Dockhand__BaseUrl: ${DOCKHAND_URL:?Set DOCKHAND_URL to the Dockhand server URL}
+      Dockhand__DisplayName: ${DOCKHAND_NAME:-}
+      # Days until the Dockhand token created for a password sign-in expires (the user reconnects then). 0 = never.
+      Dockhand__TokenLifetimeDays: ${DOCKHAND_TOKEN_LIFETIME_DAYS:-90}
+
+      # OAuth token signing and encryption certificates: create them with new-oauth-certificates.ps1. Replacing
+      # them makes every connected app sign in again.
+      OAuth__Credentials__Mode: Certificate
+      OAuth__Credentials__Signing__Base64: ${OAUTH_SIGNING_PFX_BASE64:?Run new-oauth-certificates.ps1 and set the OAUTH_* variables}
+      OAuth__Credentials__Signing__Password: ${OAUTH_SIGNING_PFX_PASSWORD:?Run new-oauth-certificates.ps1}
+      OAuth__Credentials__Encryption__Base64: ${OAUTH_ENCRYPTION_PFX_BASE64:?Run new-oauth-certificates.ps1}
+      OAuth__Credentials__Encryption__Password: ${OAUTH_ENCRYPTION_PFX_PASSWORD:?Run new-oauth-certificates.ps1}
+
+    volumes:
+      # The SQLite database and the Data Protection key ring that encrypts the stored Dockhand tokens (the image
+      # sets both paths under /data). Lose the volume and every connection has to sign in again.
+      - dockhand-mcp-data:/data
+
+    # Same network as the other stacks on the host, so the reverse proxy and Dockhand can reach it through the
+    # Docker bridge gateway (172.17.0.1).
+    network_mode: bridge
+
+volumes:
+  dockhand-mcp-data:
